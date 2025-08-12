@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Gerenciador de Clientes SQLite</title>
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    margin: 20px;
+    max-width: 700px;
+  }
+  input, button {
+    padding: 8px;
+    margin: 5px 0;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 15px;
+  }
+  th, td {
+    border: 1px solid #ccc;
+    padding: 8px;
+  }
+  th {
+    background: #2F80ED;
+    color: white;
+  }
+  tr:nth-child(even) {
+    background: #f9f9f9;
+  }
+  .btn-edit {
+    cursor: pointer;
+    color: green;
+    margin-right: 10px;
+  }
+  .btn-delete {
+    cursor: pointer;
+    color: red;
+  }
+  #filterInput {
+    width: 100%;
+    margin-top: 10px;
+    padding: 8px;
+  }
+</style>
+</head>
+<body>
+
+<h1>Gerenciador de Clientes</h1>
+
+<form id="clientForm">
+  <input type="hidden" id="clientId" />
+  <label>Nome: </label><br/>
+  <input type="text" id="name" required /><br/>
+  <label>Email: </label><br/>
+  <input type="email" id="email" required /><br/>
+  <button type="submit">Salvar Cliente</button>
+  <button type="button" id="cancelEdit" style="display:none;">Cancelar</button>
+</form>
+
+<label>Filtrar clientes pelo nome:</label>
+<input type="text" id="filterInput" placeholder="Começa com 'A', por exemplo" />
+
+<table>
+  <thead>
+    <tr>
+      <th>ID</th>
+      <th>Nome</th>
+      <th>Email</th>
+      <th>Ações</th>
+    </tr>
+  </thead>
+  <tbody id="clientsTableBody"></tbody>
+</table>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/sql-wasm.js"></script>
+<script>
+  let db;
+
+  async function initDb() {
+    const SQL = await initSqlJs({
+      locateFile: file => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/${file}`
+    });
+
+    // Cria banco na memória
+    db = new SQL.Database();
+
+    // Cria tabela clientes
+    db.run(`
+      CREATE TABLE IF NOT EXISTS Clientes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nome TEXT NOT NULL,
+        email TEXT NOT NULL
+      );
+    `);
+  }
+
+  function runQuery(sql, params = []) {
+    try {
+      const stmt = db.prepare(sql);
+      stmt.bind(params);
+      if (sql.trim().toUpperCase().startsWith("SELECT")) {
+        let results = [];
+        while (stmt.step()) {
+          results.push(stmt.getAsObject());
+        }
+        stmt.free();
+        return results;
+      } else {
+        stmt.step();
+        stmt.free();
+        return true;
+      }
+    } catch (e) {
+      alert("Erro SQL: " + e.message);
+      return null;
+    }
+  }
+
+  function insertClient(nome, email) {
+    runQuery(`INSERT INTO Clientes (nome, email) VALUES (?, ?)`, [nome, email]);
+  }
+
+  function updateClient(id, nome, email) {
+    runQuery(`UPDATE Clientes SET nome=?, email=? WHERE id=?`, [nome, email, id]);
+  }
+
+  function deleteClient(id) {
+    runQuery(`DELETE FROM Clientes WHERE id=?`, [id]);
+  }
+
+  function getAllClients(filter = "") {
+    if (filter) {
+      return runQuery(`SELECT * FROM Clientes WHERE nome LIKE ? ORDER BY id`, [filter + "%"]);
+    }
+    return runQuery(`SELECT * FROM Clientes ORDER BY id`);
+  }
+
+  // Renderiza tabela
+  function renderTable(filter = "") {
+    const clients = getAllClients(filter);
+    const tbody = document.getElementById("clientsTableBody");
+    tbody.innerHTML = "";
+    clients.forEach(c => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${c.id}</td>
+        <td>${c.nome}</td>
+        <td>${c.email}</td>
+        <td>
+          <span class="btn-edit" onclick="startEdit(${c.id}, '${c.nome}', '${c.email}')">✏️</span>
+          <span class="btn-delete" onclick="confirmDelete(${c.id})">🗑️</span>
+        </td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+
+  // Começa edição
+  function startEdit(id, nome, email) {
+    document.getElementById("clientId").value = id;
+    document.getElementById("name").value = nome;
+    document.getElementById("email").value = email;
+    document.querySelector("#clientForm button[type='submit']").textContent = "Atualizar Cliente";
+    document.getElementById("cancelEdit").style.display = "inline-block";
+  }
+
+  // Cancela edição
+  document.getElementById("cancelEdit").addEventListener("click", () => {
+    clearForm();
+  });
+
+  function clearForm() {
+    document.getElementById("clientId").value = "";
+    document.getElementById("name").value = "";
+    document.getElementById("email").value = "";
+    document.querySelector("#clientForm button[type='submit']").textContent = "Salvar Cliente";
+    document.getElementById("cancelEdit").style.display = "none";
+  }
+
+  // Confirma exclusão
+  function confirmDelete(id) {
+    if (confirm("Tem certeza que deseja deletar este cliente?")) {
+      deleteClient(id);
+      renderTable(document.getElementById("filterInput").value.trim());
+    }
+  }
+
+  // Form submit
+  document.getElementById("clientForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const id = document.getElementById("clientId").value;
+    const nome = document.getElementById("name").value.trim();
+    const email = document.getElementById("email").value.trim();
+
+    if (!nome || !email) {
+      alert("Preencha todos os campos!");
+      return;
+    }
+
+    if (id) {
+      updateClient(id, nome, email);
+      alert("Cliente atualizado!");
+    } else {
+      insertClient(nome, email);
+      alert("Cliente inserido!");
+    }
+    clearForm();
+    renderTable(document.getElementById("filterInput").value.trim());
+  });
+
+  // Filtro
+  document.getElementById("filterInput").addEventListener("input", e => {
+    renderTable(e.target.value.trim());
+  });
+
+  // Inicializa
+  initDb().then(() => {
+    renderTable();
+  });
+</script>
+
+</body>
+</html>
